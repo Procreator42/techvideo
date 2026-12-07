@@ -1,0 +1,15 @@
+.git/
+.gitignore
+.gitattributes
+.venv/
+.env
+.env.*
+!.env.example
+data/
+*.db
+*.sqlite3
+*.session
+*.session-journal
+__pycache__/
+*.py[cod]
+deploy/

@@ -81,6 +81,8 @@ class Settings:
     session_path: Path
     env_file: Path | None
     cookies_file: Path | None = None
+    health_port: int | None = None
+    default_target_chat: str | None = None
     max_upload_bytes: int = MAX_TELEGRAM_UPLOAD_BYTES
 
 
@@ -110,6 +112,10 @@ def load_settings() -> Settings:
         if candidate.is_file():
             cookies_file = candidate
 
+    raw_port = os.getenv("PORT", "").strip()
+    health_port = _parse_int("PORT", raw_port) if raw_port else None
+    default_target_chat = os.getenv("DEFAULT_TARGET_CHAT", "").strip() or None
+
     return Settings(
         bot_token=bot_token,
         api_id=api_id,
@@ -121,4 +127,6 @@ def load_settings() -> Settings:
         session_path=data_dir / "bot",
         env_file=env_file,
         cookies_file=cookies_file,
+        health_port=health_port,
+        default_target_chat=default_target_chat,
     )

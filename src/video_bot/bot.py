@@ -168,10 +168,66 @@ async def _resolve_and_verify_target(
     return peer_id, title, username, chat_type
 
 
+async def _start_health_server(port: int) -> asyncio.AbstractServer:
+    """Start a minimal HTTP health endpoint when PORT is provided by a PaaS host."""
+
+    async def _handle(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        try:
+            await asyncio.wait_for(reader.read(1024), timeout=2.0)
+        except Exception:
+            pass
+        try:
+            writer.write(
+                b"HTTP/1.1 200 OK\r\n"
+                b"Content-Type: text/plain\r\n"
+                b"Content-Length: 2\r\n"
+                b"Connection: close\r\n\r\nok"
+            )
+            await writer.drain()
+        finally:
+            writer.close()
+
+    server = await asyncio.start_server(_handle, host="0.0.0.0", port=port)
+    logger.info("Health check server listening on 0.0.0.0:%s", port)
+    return server
+
+
+async def _ensure_user_targets(
+    client: TelegramClient,
+    db: Database,
+    user_id: int,
+    settings: Settings,
+) -> list[TargetChat]:
+    """Return user's saved targets, seeding DEFAULT_TARGET_CHAT if configured."""
+    targets = db.list_targets(user_id)
+    if targets or not settings.default_target_chat:
+        return targets
+    try:
+        chat_id, title, username, chat_type = await _resolve_and_verify_target(
+            client, settings.default_target_chat
+        )
+        db.upsert_target(
+            user_id=user_id,
+            chat_id=chat_id,
+            title=title,
+            username=username,
+            chat_type=chat_type,
+            set_default=True,
+        )
+        return db.list_targets(user_id)
+    except Exception as exc:
+        logger.warning("Could not auto-connect DEFAULT_TARGET_CHAT: %s", exc)
+        return []
+
+
 async def _run_bot(settings: Settings) -> None:
     enable_fast_aes()
     db = Database(settings.db_path)
     transfer_semaphore = asyncio.Semaphore(2)
+    health_server: asyncio.AbstractServer | None = None
+    if settings.health_port is not None:
+        health_server = await _start_health_server(settings.health_port)
+
     client = TelegramClient(
         str(settings.session_path),
         settings.api_id,
@@ -231,7 +287,8 @@ async def _run_bot(settings: Settings) -> None:
             return
 
         if text.startswith("/start") or text.startswith("/help"):
-            default_target = db.get_default_target(user_id)
+            targets = await _ensure_user_targets(client, db, user_id, settings)
+            default_target = targets[0] if targets else None
             target_line = (
                 f"Active target: **{default_target.title}** (`{default_target.chat_id}`)"
                 if default_target
@@ -286,7 +343,7 @@ async def _run_bot(settings: Settings) -> None:
             return
 
         if text.startswith("/targets"):
-            targets = db.list_targets(user_id)
+            targets = await _ensure_user_targets(client, db, user_id, settings)
             msg_text, buttons = _build_targets_message(targets)
             await event.reply(msg_text, buttons=buttons)
             return
@@ -299,7 +356,7 @@ async def _run_bot(settings: Settings) -> None:
                 await event.reply("Send a valid YouTube link or `/help`.")
             return
 
-        targets = db.list_targets(user_id)
+        targets = await _ensure_user_targets(client, db, user_id, settings)
         if not targets:
             await event.reply(
                 "⚠️ No target channel or group connected yet.\n"
@@ -501,7 +558,12 @@ async def _run_bot(settings: Settings) -> None:
                 )
             )
 
-    await client.run_until_disconnected()
+    try:
+        await client.run_until_disconnected()
+    finally:
+        if health_server is not None:
+            health_server.close()
+            await health_server.wait_closed()
 
 
 async def _process_transfer(
