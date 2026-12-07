@@ -1,0 +1,17 @@
+[Unit]
+Description=Telegram YouTube-to-Channel Video Bot
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=ubuntu
+WorkingDirectory=/home/ubuntu/video-bot
+ExecStart=/home/ubuntu/.local/bin/uv run video-bot
+Restart=always
+RestartSec=5
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

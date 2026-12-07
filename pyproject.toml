@@ -1,0 +1,18 @@
+[project]
+name = "video-bot"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+requires-python = ">=3.15"
+dependencies = [
+    "python-dotenv>=1.2.4",
+    "telethon>=1.46.0",
+    "yt-dlp>=2026.12.6",
+]
+
+[project.scripts]
+video-bot = "video_bot:main"
+
+[build-system]
+requires = ["uv_build>=0.13.13,<0.14.0"]
+build-backend = "uv_build"

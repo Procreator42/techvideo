@@ -1,0 +1,15 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+
+# Secrets & Telegram runtime state
+.env
+.env.*
+!.env.example
+*.session
+*.session-journal
+data/
+*.db
+*.sqlite3
