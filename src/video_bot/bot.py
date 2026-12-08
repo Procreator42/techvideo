@@ -581,13 +581,13 @@ async def _inspect_and_prompt(
                 cookies_file=settings.cookies_file,
                 cache_dir=settings.data_dir / "ytdlp-cache",
             ),
-            timeout=150.0,
+            timeout=180.0,
         )
     except asyncio.TimeoutError:
-        logger.error("Inspection timed out after 150s for %s", url)
+        logger.error("Inspection timed out after 180s for %s", url)
         await _safe_edit(
             status_msg,
-            "❌ YouTube inspection timed out after 150s. Please try again in a moment.",
+            "❌ YouTube inspection timed out after 180s. Please try again in a moment.",
         )
         return
     except YouTubeError as exc:

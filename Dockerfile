@@ -2,17 +2,24 @@ FROM debian:bookworm-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
-    UV_LINK_MODE=copy \
-    DENO_V8_FLAGS="--max-old-space-size=192"
+    UV_LINK_MODE=copy
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
     ffmpeg \
     ca-certificates \
+    curl \
     openssl \
+    && ARCH="$(uname -m)" \
+    && case "$ARCH" in \
+         x86_64) QJS_ARCH="x86_64" ;; \
+         aarch64|arm64) QJS_ARCH="aarch64" ;; \
+         *) echo "Unsupported arch: $ARCH" >&2; exit 1 ;; \
+       esac \
+    && curl -fsSL -o /usr/local/bin/qjs "https://github.com/quickjs-ng/quickjs/releases/download/v0.18.0/qjs-linux-${QJS_ARCH}" \
+    && chmod +x /usr/local/bin/qjs \
     && rm -rf /var/lib/apt/lists/*
 
 COPY --from=ghcr.io/astral-sh/uv:latest /uv /uvx /bin/
-COPY --from=denoland/deno:bin /deno /usr/local/bin/deno
 
 WORKDIR /app
 

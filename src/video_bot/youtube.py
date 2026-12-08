@@ -6,6 +6,7 @@ import asyncio
 import logging
 import os
 import re
+import shutil
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable
@@ -237,26 +238,44 @@ def _build_options(info: dict[str, Any], max_bytes: int) -> list[FormatOption]:
     return options
 
 
+def _preferred_js_runtimes() -> dict[str, dict[str, Any]]:
+    """Prefer low-memory QuickJS when installed, falling back to Deno."""
+    if shutil.which("qjs"):
+        return {"quickjs": {}}
+    if shutil.which("deno"):
+        return {"deno": {}}
+    return {"quickjs": {}, "deno": {}}
+
+
+def _base_ydl_opts(
+    cookies_file: Path | None = None,
+    cache_dir: Path | None = None,
+) -> dict[str, Any]:
+    opts: dict[str, Any] = {
+        "quiet": True,
+        "no_warnings": False,
+        "logger": _YdlLogger(),
+        "noplaylist": True,
+        "socket_timeout": 20,
+        "retries": 3,
+        "js_runtimes": _preferred_js_runtimes(),
+    }
+    if cache_dir is not None:
+        cache_dir.mkdir(parents=True, exist_ok=True)
+        opts["cachedir"] = str(cache_dir)
+    if cookies_file and cookies_file.is_file():
+        opts["cookiefile"] = str(cookies_file)
+    return opts
+
+
 def _inspect_sync(
     url: str,
     max_bytes: int,
     cookies_file: Path | None = None,
     cache_dir: Path | None = None,
 ) -> VideoInspection:
-    ydl_opts: dict[str, Any] = {
-        "quiet": True,
-        "no_warnings": False,
-        "logger": _YdlLogger(),
-        "noplaylist": True,
-        "skip_download": True,
-        "socket_timeout": 20,
-        "retries": 3,
-    }
-    if cache_dir is not None:
-        cache_dir.mkdir(parents=True, exist_ok=True)
-        ydl_opts["cachedir"] = str(cache_dir)
-    if cookies_file and cookies_file.is_file():
-        ydl_opts["cookiefile"] = str(cookies_file)
+    ydl_opts = _base_ydl_opts(cookies_file=cookies_file, cache_dir=cache_dir)
+    ydl_opts["skip_download"] = True
     try:
         with yt_dlp.YoutubeDL(ydl_opts) as ydl:
             info = ydl.extract_info(url, download=False)
@@ -353,25 +372,17 @@ def _download_sync(
         if status.get("status") == "started" and postprocess_callback is not None:
             postprocess_callback()
 
-    ydl_opts: dict[str, Any] = {
-        "quiet": True,
-        "no_warnings": False,
-        "logger": _YdlLogger(),
-        "noplaylist": True,
-        "format": option.format_spec,
-        "outtmpl": outtmpl,
-        "writethumbnail": True,
-        "progress_hooks": [_hook],
-        "postprocessor_hooks": [_pp_hook],
-        "concurrent_fragment_downloads": 8,
-        "socket_timeout": 20,
-        "retries": 3,
-    }
-    if cache_dir is not None:
-        cache_dir.mkdir(parents=True, exist_ok=True)
-        ydl_opts["cachedir"] = str(cache_dir)
-    if cookies_file and cookies_file.is_file():
-        ydl_opts["cookiefile"] = str(cookies_file)
+    ydl_opts = _base_ydl_opts(cookies_file=cookies_file, cache_dir=cache_dir)
+    ydl_opts.update(
+        {
+            "format": option.format_spec,
+            "outtmpl": outtmpl,
+            "writethumbnail": True,
+            "progress_hooks": [_hook],
+            "postprocessor_hooks": [_pp_hook],
+            "concurrent_fragment_downloads": 8,
+        }
+    )
 
     if option.kind == "audio":
         bitrate = str(option.audio_bitrate or 128)
