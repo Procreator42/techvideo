@@ -8,6 +8,7 @@
 data/
 *.db
 *.sqlite3
+*cookies*.txt
 *.session
 *.session-journal
 __pycache__/
