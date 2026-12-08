@@ -378,41 +378,16 @@ async def _run_bot(settings: Settings) -> None:
         active_target = targets[0]
         status_msg = await event.reply("🔍 Inspecting YouTube link and available qualities...")
 
-        try:
-            inspection = await inspect_youtube(
-                url,
-                max_bytes=settings.max_upload_bytes,
-                cookies_file=settings.cookies_file,
+        asyncio.create_task(
+            _inspect_and_prompt(
+                db=db,
+                settings=settings,
+                status_msg=status_msg,
+                user_id=user_id,
+                url=url,
+                active_target=active_target,
+                target_count=len(targets),
             )
-        except YouTubeError as exc:
-            await _safe_edit(status_msg, f"❌ {exc}")
-            return
-
-        job_id = db.create_job(
-            user_id=user_id,
-            url=inspection.url,
-            title=inspection.title,
-            duration=inspection.duration,
-            formats=[opt.to_dict() for opt in inspection.options],
-            target_chat_id=active_target.chat_id,
-        )
-
-        duration_str = format_duration(inspection.duration)
-        uploader_line = f"👤 {inspection.uploader}\n" if inspection.uploader else ""
-        buttons = _build_option_buttons(
-            job_id=job_id,
-            options=inspection.options,
-            active_target=active_target,
-            target_count=len(targets),
-        )
-        await _safe_edit(
-            status_msg,
-            f"🎬 **{inspection.title}**\n"
-            f"{uploader_line}"
-            f"⏱ Duration: `{duration_str}`\n"
-            f"📡 Target: **{active_target.title}**\n\n"
-            "Select Audio or Video quality (Low → High):",
-            buttons=buttons,
         )
 
     @client.on(events.CallbackQuery())
@@ -574,6 +549,78 @@ async def _run_bot(settings: Settings) -> None:
         if health_server is not None:
             health_server.close()
             await health_server.wait_closed()
+
+
+async def _inspect_and_prompt(
+    db: Database,
+    settings: Settings,
+    status_msg: Any,
+    user_id: int,
+    url: str,
+    active_target: TargetChat,
+    target_count: int,
+) -> None:
+    """Inspect a YouTube link with timeout/logging and present quality buttons."""
+    t0 = time.monotonic()
+    logger.info("Inspecting URL for user=%s: %s", user_id, url)
+    try:
+        inspection = await asyncio.wait_for(
+            inspect_youtube(
+                url,
+                max_bytes=settings.max_upload_bytes,
+                cookies_file=settings.cookies_file,
+            ),
+            timeout=90.0,
+        )
+    except asyncio.TimeoutError:
+        logger.error("Inspection timed out after 90s for %s", url)
+        await _safe_edit(
+            status_msg,
+            "❌ YouTube inspection timed out after 90s. Please try again in a moment.",
+        )
+        return
+    except YouTubeError as exc:
+        logger.warning("Inspection failed for %s: %s", url, exc)
+        await _safe_edit(status_msg, f"❌ {exc}")
+        return
+    except Exception as exc:
+        logger.exception("Unexpected error inspecting %s", url)
+        await _safe_edit(status_msg, f"❌ Unexpected error inspecting link: {exc}")
+        return
+
+    logger.info(
+        "Inspected '%s' (%d options) in %.1fs",
+        inspection.title,
+        len(inspection.options),
+        time.monotonic() - t0,
+    )
+
+    job_id = db.create_job(
+        user_id=user_id,
+        url=inspection.url,
+        title=inspection.title,
+        duration=inspection.duration,
+        formats=[opt.to_dict() for opt in inspection.options],
+        target_chat_id=active_target.chat_id,
+    )
+
+    duration_str = format_duration(inspection.duration)
+    uploader_line = f"👤 {inspection.uploader}\n" if inspection.uploader else ""
+    buttons = _build_option_buttons(
+        job_id=job_id,
+        options=inspection.options,
+        active_target=active_target,
+        target_count=target_count,
+    )
+    await _safe_edit(
+        status_msg,
+        f"🎬 **{inspection.title}**\n"
+        f"{uploader_line}"
+        f"⏱ Duration: `{duration_str}`\n"
+        f"📡 Target: **{active_target.title}**\n\n"
+        "Select Audio or Video quality (Low → High):",
+        buttons=buttons,
+    )
 
 
 async def _process_transfer(

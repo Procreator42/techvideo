@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 import os
 import re
 from dataclasses import dataclass
@@ -10,6 +11,23 @@ from pathlib import Path
 from typing import Any, Callable
 
 import yt_dlp
+
+logger = logging.getLogger(__name__)
+
+
+class _YdlLogger:
+    """Forward yt-dlp warnings and errors into standard Python logging."""
+
+    def debug(self, msg: str) -> None:
+        if msg.startswith("[debug] "):
+            return
+        logger.debug("yt-dlp: %s", msg)
+
+    def warning(self, msg: str) -> None:
+        logger.warning("yt-dlp: %s", msg)
+
+    def error(self, msg: str) -> None:
+        logger.error("yt-dlp: %s", msg)
 
 YOUTUBE_URL_RE = re.compile(
     r"https?://(?:(?:www|m|music)\.)?(?:youtube\.com/(?:watch\?[^\s]+|shorts/[^\s]+|live/[^\s]+)|youtu\.be/[^\s]+)",
@@ -222,9 +240,12 @@ def _build_options(info: dict[str, Any], max_bytes: int) -> list[FormatOption]:
 def _inspect_sync(url: str, max_bytes: int, cookies_file: Path | None = None) -> VideoInspection:
     ydl_opts: dict[str, Any] = {
         "quiet": True,
-        "no_warnings": True,
+        "no_warnings": False,
+        "logger": _YdlLogger(),
         "noplaylist": True,
         "skip_download": True,
+        "socket_timeout": 20,
+        "retries": 3,
     }
     if cookies_file and cookies_file.is_file():
         ydl_opts["cookiefile"] = str(cookies_file)
@@ -324,7 +345,8 @@ def _download_sync(
 
     ydl_opts: dict[str, Any] = {
         "quiet": True,
-        "no_warnings": True,
+        "no_warnings": False,
+        "logger": _YdlLogger(),
         "noplaylist": True,
         "format": option.format_spec,
         "outtmpl": outtmpl,
@@ -332,6 +354,8 @@ def _download_sync(
         "progress_hooks": [_hook],
         "postprocessor_hooks": [_pp_hook],
         "concurrent_fragment_downloads": 8,
+        "socket_timeout": 20,
+        "retries": 3,
     }
     if cookies_file and cookies_file.is_file():
         ydl_opts["cookiefile"] = str(cookies_file)
