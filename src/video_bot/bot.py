@@ -253,9 +253,26 @@ async def _run_bot(settings: Settings) -> None:
         settings.api_hash,
     )
 
-    await client.start(bot_token=settings.bot_token)
-    me = await client.get_me()
-    logger.info("Bot started as @%s (id=%s)", getattr(me, "username", "unknown"), me.id)
+    try:
+        while True:
+            try:
+                await client.start(bot_token=settings.bot_token)
+                break
+            except FloodWaitError as exc:
+                wait_seconds = max(1, int(exc.seconds)) + 2
+                logger.warning(
+                    "Telegram FloodWait during bot sign-in; waiting %ss before retrying...",
+                    wait_seconds,
+                )
+                await asyncio.sleep(wait_seconds)
+
+        me = await client.get_me()
+        logger.info("Bot started as @%s (id=%s)", getattr(me, "username", "unknown"), me.id)
+    except Exception:
+        if health_server is not None:
+            health_server.close()
+            await health_server.wait_closed()
+        raise
 
     async def _require_dm_user(event: Any) -> Any | None:
         if not event.is_private:
