@@ -28,6 +28,7 @@ This repo includes a `Dockerfile` (with `ffmpeg`, `openssl`, `uv`, and Python 3.
    - `API_HASH`
    - `ALLOWED_USER_IDS`
    - *(Optional)* `DEFAULT_TARGET_CHAT` (e.g. `@your_channel` or `-1001234567890`) so your target reconnects automatically after ephemeral container restarts.
+   - *(Recommended on cloud hosts)* Either add a **Secret File** named `cookies.txt` (mounted at `/etc/secrets/cookies.txt` on Render—detected automatically) **or** set `YT_COOKIES_B64` to the base64 string of your exported YouTube `cookies.txt` so YouTube does not block the server IP.
 3. **Platform notes:**
    - **Render:** Select **Docker**; if using a Web Service, Render sets `PORT` automatically and the built-in health server responds `200 ok`. *(Note: Render Free Web Services sleep after 15 minutes of inactivity and only have 512 MB RAM—for large 1–2 GB videos, use Oracle Cloud or a paid worker/instance with more RAM and disk.)*
 

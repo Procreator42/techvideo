@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import base64
+import binascii
 import os
+import shutil
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -67,6 +70,36 @@ def _parse_allowed_users(raw: str) -> tuple[frozenset[int], frozenset[str]]:
     return frozenset(ids), frozenset(usernames)
 
 
+def _resolve_cookies_file(data_dir: Path) -> Path | None:
+    """Resolve YouTube cookies from YT_COOKIES_B64, YT_COOKIES_FILE, or Render secrets."""
+    dest = data_dir / "cookies.txt"
+    b64_cookies = os.getenv("YT_COOKIES_B64", "").strip()
+    if b64_cookies:
+        try:
+            decoded = base64.b64decode(b64_cookies, validate=True)
+        except (binascii.Error, ValueError) as exc:
+            raise ValueError("YT_COOKIES_B64 is not valid base64.") from exc
+        dest.write_bytes(decoded)
+        return dest
+
+    raw_cookies = os.getenv("YT_COOKIES_FILE", "").strip()
+    candidates: list[Path] = []
+    if raw_cookies:
+        candidate = Path(raw_cookies)
+        if not candidate.is_absolute():
+            candidate = PROJECT_ROOT / candidate
+        candidates.append(candidate)
+    else:
+        candidates.append(Path("/etc/secrets/cookies.txt"))
+
+    for src in candidates:
+        if src.is_file():
+            if src.resolve() != dest.resolve():
+                shutil.copyfile(src, dest)
+            return dest
+    return None
+
+
 @dataclass(frozen=True, slots=True)
 class Settings:
     """Validated runtime settings for the Telegram video bot."""
@@ -103,14 +136,7 @@ def load_settings() -> Settings:
     data_dir = PROJECT_ROOT / "data"
     data_dir.mkdir(parents=True, exist_ok=True)
 
-    cookies_file: Path | None = None
-    raw_cookies = os.getenv("YT_COOKIES_FILE", "").strip()
-    if raw_cookies:
-        candidate = Path(raw_cookies)
-        if not candidate.is_absolute():
-            candidate = PROJECT_ROOT / candidate
-        if candidate.is_file():
-            cookies_file = candidate
+    cookies_file = _resolve_cookies_file(data_dir)
 
     raw_port = os.getenv("PORT", "").strip()
     health_port = _parse_int("PORT", raw_port) if raw_port else None
