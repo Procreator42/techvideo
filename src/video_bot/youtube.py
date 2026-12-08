@@ -237,7 +237,12 @@ def _build_options(info: dict[str, Any], max_bytes: int) -> list[FormatOption]:
     return options
 
 
-def _inspect_sync(url: str, max_bytes: int, cookies_file: Path | None = None) -> VideoInspection:
+def _inspect_sync(
+    url: str,
+    max_bytes: int,
+    cookies_file: Path | None = None,
+    cache_dir: Path | None = None,
+) -> VideoInspection:
     ydl_opts: dict[str, Any] = {
         "quiet": True,
         "no_warnings": False,
@@ -247,6 +252,9 @@ def _inspect_sync(url: str, max_bytes: int, cookies_file: Path | None = None) ->
         "socket_timeout": 20,
         "retries": 3,
     }
+    if cache_dir is not None:
+        cache_dir.mkdir(parents=True, exist_ok=True)
+        ydl_opts["cachedir"] = str(cache_dir)
     if cookies_file and cookies_file.is_file():
         ydl_opts["cookiefile"] = str(cookies_file)
     try:
@@ -286,9 +294,10 @@ async def inspect_youtube(
     url: str,
     max_bytes: int,
     cookies_file: Path | None = None,
+    cache_dir: Path | None = None,
 ) -> VideoInspection:
     """Inspect a YouTube link without downloading any media."""
-    return await asyncio.to_thread(_inspect_sync, url, max_bytes, cookies_file)
+    return await asyncio.to_thread(_inspect_sync, url, max_bytes, cookies_file, cache_dir)
 
 
 def _find_downloaded_file(temp_dir: Path, kind: str) -> Path:
@@ -329,6 +338,7 @@ def _download_sync(
     progress_callback: Callable[[int, int | None], None] | None = None,
     postprocess_callback: Callable[[], None] | None = None,
     cookies_file: Path | None = None,
+    cache_dir: Path | None = None,
 ) -> DownloadedMedia:
     outtmpl = str(temp_dir / "media.%(ext)s")
 
@@ -357,6 +367,9 @@ def _download_sync(
         "socket_timeout": 20,
         "retries": 3,
     }
+    if cache_dir is not None:
+        cache_dir.mkdir(parents=True, exist_ok=True)
+        ydl_opts["cachedir"] = str(cache_dir)
     if cookies_file and cookies_file.is_file():
         ydl_opts["cookiefile"] = str(cookies_file)
 
@@ -426,6 +439,7 @@ async def download_format(
     progress_callback: Callable[[int, int | None], None] | None = None,
     postprocess_callback: Callable[[], None] | None = None,
     cookies_file: Path | None = None,
+    cache_dir: Path | None = None,
 ) -> DownloadedMedia:
     """Download and merge/convert the selected format inside temp_dir."""
     return await asyncio.to_thread(
@@ -437,4 +451,5 @@ async def download_format(
         progress_callback,
         postprocess_callback,
         cookies_file,
+        cache_dir,
     )

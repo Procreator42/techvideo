@@ -34,6 +34,15 @@ from .youtube import (
 logger = logging.getLogger(__name__)
 
 PROGRESS_INTERVAL_SECONDS = 3.5
+_BACKGROUND_TASKS: set[asyncio.Task[Any]] = set()
+
+
+def _spawn_task(coro: Any) -> asyncio.Task[Any]:
+    """Schedule a background coroutine and retain a strong reference until done."""
+    task = asyncio.create_task(coro)
+    _BACKGROUND_TASKS.add(task)
+    task.add_done_callback(_BACKGROUND_TASKS.discard)
+    return task
 
 
 def _is_authorized(sender: Any, settings: Settings) -> bool:
@@ -58,7 +67,7 @@ async def _safe_edit(message: Any, text: str, buttons: Any = None) -> None:
     except FloodWaitError as exc:
         logger.warning("FloodWait %ss while editing progress message", exc.seconds)
     except Exception as exc:
-        logger.debug("Failed to edit status message: %s", exc)
+        logger.warning("Failed to edit status message: %s", exc)
 
 
 def _build_option_buttons(
@@ -376,9 +385,10 @@ async def _run_bot(settings: Settings) -> None:
             return
 
         active_target = targets[0]
+        logger.info("Received YouTube URL from user=%s (target=%s): %s", user_id, active_target.chat_id, url)
         status_msg = await event.reply("🔍 Inspecting YouTube link and available qualities...")
 
-        asyncio.create_task(
+        _spawn_task(
             _inspect_and_prompt(
                 db=db,
                 settings=settings,
@@ -530,7 +540,7 @@ async def _run_bot(settings: Settings) -> None:
                 buttons=None,
             )
 
-            asyncio.create_task(
+            _spawn_task(
                 _process_transfer(
                     client=client,
                     settings=settings,
@@ -569,14 +579,15 @@ async def _inspect_and_prompt(
                 url,
                 max_bytes=settings.max_upload_bytes,
                 cookies_file=settings.cookies_file,
+                cache_dir=settings.data_dir / "ytdlp-cache",
             ),
-            timeout=90.0,
+            timeout=150.0,
         )
     except asyncio.TimeoutError:
-        logger.error("Inspection timed out after 90s for %s", url)
+        logger.error("Inspection timed out after 150s for %s", url)
         await _safe_edit(
             status_msg,
-            "❌ YouTube inspection timed out after 90s. Please try again in a moment.",
+            "❌ YouTube inspection timed out after 150s. Please try again in a moment.",
         )
         return
     except YouTubeError as exc:
@@ -655,7 +666,7 @@ async def _process_transfer(
             f"Target: **{target.title}**\n"
             f"Progress: `{detail}`"
         )
-        loop.call_soon_threadsafe(loop.create_task, _safe_edit(status_msg, text))
+        loop.call_soon_threadsafe(_spawn_task, _safe_edit(status_msg, text))
 
     def _schedule_postprocess() -> None:
         nonlocal notified_postprocess
@@ -669,7 +680,7 @@ async def _process_transfer(
             f"Option: `{option.label}`\n"
             f"Target: **{target.title}**"
         )
-        loop.call_soon_threadsafe(loop.create_task, _safe_edit(status_msg, text))
+        loop.call_soon_threadsafe(_spawn_task, _safe_edit(status_msg, text))
 
     async with transfer_semaphore:
         try:
@@ -686,6 +697,7 @@ async def _process_transfer(
                     progress_callback=lambda d, t: _schedule_progress("⬇️ Downloading", d, t),
                     postprocess_callback=_schedule_postprocess,
                     cookies_file=settings.cookies_file,
+                    cache_dir=settings.data_dir / "ytdlp-cache",
                 )
 
                 await _safe_edit(
