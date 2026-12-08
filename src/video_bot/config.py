@@ -5,7 +5,6 @@ from __future__ import annotations
 import base64
 import binascii
 import os
-import shutil
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -79,7 +78,7 @@ def _resolve_cookies_file(data_dir: Path) -> Path | None:
             decoded = base64.b64decode(b64_cookies, validate=True)
         except (binascii.Error, ValueError) as exc:
             raise ValueError("YT_COOKIES_B64 is not valid base64.") from exc
-        dest.write_bytes(decoded)
+        dest.write_bytes(decoded.replace(b"\r\n", b"\n"))
         return dest
 
     raw_cookies = os.getenv("YT_COOKIES_FILE", "").strip()
@@ -94,8 +93,8 @@ def _resolve_cookies_file(data_dir: Path) -> Path | None:
 
     for src in candidates:
         if src.is_file():
-            if src.resolve() != dest.resolve():
-                shutil.copyfile(src, dest)
+            raw_bytes = src.read_bytes().replace(b"\r\n", b"\n")
+            dest.write_bytes(raw_bytes)
             return dest
     return None
 

@@ -222,6 +222,16 @@ async def _ensure_user_targets(
 
 async def _run_bot(settings: Settings) -> None:
     enable_fast_aes()
+    if settings.cookies_file and settings.cookies_file.is_file():
+        logger.info(
+            "YouTube cookies loaded: %s (%d bytes)",
+            settings.cookies_file,
+            settings.cookies_file.stat().st_size,
+        )
+    else:
+        logger.warning(
+            "YouTube cookies: NOT configured (set YT_COOKIES_B64, YT_COOKIES_FILE, or /etc/secrets/cookies.txt)"
+        )
     db = Database(settings.db_path)
     transfer_semaphore = asyncio.Semaphore(2)
     health_server: asyncio.AbstractServer | None = None
